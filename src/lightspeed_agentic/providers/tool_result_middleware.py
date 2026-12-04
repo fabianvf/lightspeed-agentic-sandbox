@@ -13,7 +13,7 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import ToolMessage
 
 from lightspeed_agentic.inspection.chunking import serialize_tool_result
-from lightspeed_agentic.inspection.errors import ToolResultSafetyInspectionFailed
+from lightspeed_agentic.inspection.errors import InspectionError, ToolResultSafetyInspectionFailed
 from lightspeed_agentic.inspection.tool_data import (
     _wrap_tool_output,
     filter_untrusted_tool_results,
@@ -265,11 +265,19 @@ class ToolResultInspectionMiddleware(AgentMiddleware[Any, Any, Any]):
                 )
             except asyncio.CancelledError:
                 raise ToolResultSafetyInspectionFailed() from None
+            except ToolResultSafetyInspectionFailed:
+                raise
+            except InspectionError as exc:
+                raise ToolResultSafetyInspectionFailed(
+                    "inspection_failed",
+                    failure_type=exc.failure_type,
+                    response_issue=exc.response_issue,
+                ) from None
             except Exception:
-                raise ToolResultSafetyInspectionFailed() from None
+                raise ToolResultSafetyInspectionFailed("inspection_failed") from None
 
             if getattr(outcome, "passed", True) is False:
-                raise ToolResultSafetyInspectionFailed()
+                raise ToolResultSafetyInspectionFailed("rejected")
             self._classified_signatures.add(signature)
 
         model_messages: list[Any] = []

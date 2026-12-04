@@ -10,10 +10,25 @@ CLASSIFIER_FAILURE_MESSAGE = (
 
 
 class ToolResultSafetyInspectionFailed(RuntimeError):  # noqa: N818
-    """Stable termination marker for a rejected or uninspectable tool result."""
+    """Stable termination marker for a rejected or uninspectable tool result.
 
-    def __init__(self) -> None:
+    ``reason`` says which, when the raiser knows: ``rejected`` when the
+    classifier judged a result unsafe, ``inspection_failed`` when no verdict
+    could be reached. ``failure_type`` and ``response_issue`` are copied from
+    the InspectionError and are fixed internal vocabularies, never content.
+    """
+
+    def __init__(
+        self,
+        reason: Literal["rejected", "inspection_failed"] | None = None,
+        *,
+        failure_type: str | None = None,
+        response_issue: str | None = None,
+    ) -> None:
         super().__init__("ToolResultSafetyInspectionFailed")
+        self.reason = reason
+        self.failure_type = failure_type
+        self.response_issue = response_issue
 
 
 _PROVIDER_ERROR_TYPES = frozenset(
@@ -28,6 +43,8 @@ _PROVIDER_ERROR_TYPES = frozenset(
         "overloaded_error",
         "server_error",
         "timeout_error",
+        # llama.cpp server's context overflow
+        "exceed_context_size_error",
     }
 )
 _PROVIDER_ERROR_CODES = frozenset(

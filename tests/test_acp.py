@@ -582,9 +582,11 @@ async def test_fail_closed_inputs_auth_and_payload_free_errors(tmp_path, capsys,
             400,
             "secret-type",
             "context_length_exceeded",
-            "request rejected",
+            "context window exceeded",
             "context_length_exceeded",
         ),
+        (400, "exceed_context_size_error", 400, "context window exceeded", "unknown"),
+        (400, "invalid_request_error", None, "request rejected", "unknown"),
         (503, "api_error", "secret-code", "service unavailable", "unknown"),
     ],
 )
@@ -627,7 +629,9 @@ async def test_provider_failures_keep_safe_diagnostics_on_wire_and_replay(
             error = result["error"]
             assert error["message"] == f"Model provider {summary} (HTTP {status})."
             assert error["data"] == {
-                "kind": "provider_error",
+                "kind": "context_exceeded"
+                if summary == "context window exceeded"
+                else "provider_error",
                 "statusCode": status,
                 "errorType": error_type if not error_type.startswith("secret") else None,
                 "reason": reason,
@@ -649,6 +653,77 @@ async def test_provider_failures_keep_safe_diagnostics_on_wire_and_replay(
     assert "supersecret" not in wire + caplog.text + captured.out + captured.err
     assert "secret-code" not in wire
     assert "secret-type" not in wire
+
+
+def _wrapped(failure):
+    """failure as the graph would surface it, chained under an unrelated error."""
+    try:
+        raise failure
+    except Exception as inner:
+        try:
+            raise RuntimeError("wrapper-supersecret") from inner
+        except RuntimeError as outer:
+            return outer
+
+
+def _rejected():
+    from lightspeed_agentic.inspection.errors import ToolResultSafetyInspectionFailed
+
+    return ToolResultSafetyInspectionFailed("rejected")
+
+
+def _unverified():
+    from lightspeed_agentic.inspection.errors import ToolResultSafetyInspectionFailed
+
+    return ToolResultSafetyInspectionFailed(
+        "inspection_failed", failure_type="invalid_response", response_issue="output_limit"
+    )
+
+
+def _tool_error():
+    from lightspeed_agentic.types import ToolExecutionError
+
+    return ToolExecutionError(tool_name="read-supersecret", error_type="OSError")
+
+
+@pytest.mark.parametrize(
+    ("make", "message", "data"),
+    [
+        (
+            _rejected,
+            "A tool result was rejected by safety inspection.",
+            {"kind": "tool_result_rejected"},
+        ),
+        (
+            _unverified,
+            "Tool result safety inspection could not complete.",
+            {
+                "kind": "inspection_failed",
+                "failureType": "invalid_response",
+                "responseIssue": "output_limit",
+            },
+        ),
+        (_tool_error, "Tool execution failed.", {"kind": "tool_error", "errorType": "OSError"}),
+        (lambda: TimeoutError(), "Agent run timed out.", {"kind": "timeout"}),
+    ],
+)
+async def test_runtime_failures_report_a_category(
+    tmp_path, monkeypatch, caplog, make, message, data
+):
+    failure = make()
+    raised = failure if isinstance(failure, TimeoutError) else _wrapped(failure)
+
+    async def failing_stream(_self, *_args, **_kwargs):
+        raise raised
+        yield
+
+    monkeypatch.setattr(FakeGraph, "astream", failing_stream)
+    async with server(tmp_path) as (url, _provider, config), connect(url) as ws:
+        session_id = await initialize(ws, config)
+        await send(ws, 3, "session/prompt", prompt(session_id, "run fixture"))
+        result, notifications = await response(ws, 3)
+    assert result["error"] == {"code": -32603, "message": message, "data": data}
+    assert "supersecret" not in json.dumps([result, notifications]) + caplog.text
 
 
 async def test_sdk_request_error_does_not_forward_untrusted_data(tmp_path, monkeypatch, caplog):
@@ -908,7 +983,11 @@ async def test_native_model_cutoff_is_an_acp_error_not_end_turn(tmp_path):
         session_id = await initialize(ws, config)
         await send(ws, 3, "session/prompt", prompt(session_id, "write plan"))
         result, updates = await response(ws, 3)
-        assert result["error"] == {"code": -32603, "message": "runtime operation failed"}
+        assert result["error"] == {
+            "code": -32603,
+            "message": "Model response reached its output token limit.",
+            "data": {"kind": "output_limit"},
+        }
         assert "result" not in result
         usage = [
             u["params"]["update"]

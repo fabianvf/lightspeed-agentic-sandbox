@@ -220,3 +220,9 @@ stdio cleanup and existing UI wire behavior. No paid model or cluster is needed.
 Provider failures with recognized HTTP status metadata return fixed summaries and
 bounded status/allowlisted type/reason data over ACP; arbitrary provider wording,
 response bodies, SDK error data, and chained exceptions remain private.
+
+Other runtime failures carry a fixed message and a `data.kind` the caller can act
+on: `tool_result_rejected`, `inspection_failed` (with the classifier's
+`failureType` and `responseIssue`), `output_limit`, `context_exceeded`,
+`tool_error` (with the exception type) and `timeout`. Anything unrecognized stays
+`runtime operation failed` with no data.

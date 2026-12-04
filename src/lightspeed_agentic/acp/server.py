@@ -29,12 +29,37 @@ class RPCError(Exception):
         self.data = data
 
 
+def _known_failure(exc: BaseException) -> BaseException | None:
+    """The runtime failure behind exc, through chaining and exception groups."""
+    from lightspeed_agentic.inspection.errors import ToolResultSafetyInspectionFailed
+    from lightspeed_agentic.types import ModelOutputLimitError, ToolExecutionError
+
+    known = (ToolResultSafetyInspectionFailed, ModelOutputLimitError, ToolExecutionError)
+    seen: set[int] = set()
+    pending: list[BaseException | None] = [exc]
+    while pending:
+        current = pending.pop(0)
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, known):
+            return current
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+        pending.extend((current.__cause__, current.__context__))
+    return None
+
+
 def _operation_error(exc: Exception) -> dict[str, Any]:
     """Project errors onto bounded diagnostics, never provider messages or SDK data."""
     from acp.exceptions import RequestError
     from pydantic import ValidationError
 
-    from lightspeed_agentic.inspection.errors import provider_error_metadata
+    from lightspeed_agentic.inspection.errors import (
+        ToolResultSafetyInspectionFailed,
+        provider_error_metadata,
+    )
+    from lightspeed_agentic.types import ModelOutputLimitError, ToolExecutionError
 
     code = (
         exc.code
@@ -52,13 +77,41 @@ def _operation_error(exc: Exception) -> dict[str, Any]:
             status,
             "service unavailable" if status >= 500 else "request rejected",
         )
+        kind = "provider_error"
+        if reason == "context_length_exceeded" or error_type == "exceed_context_size_error":
+            kind, summary = "context_exceeded", "context window exceeded"
         error["message"] = f"Model provider {summary} (HTTP {status})."
         error["data"] = {
-            "kind": "provider_error",
+            "kind": kind,
             "statusCode": status,
             "errorType": error_type,
             "reason": reason,
         }
+        return error
+    if isinstance(exc, TimeoutError):
+        error["message"] = "Agent run timed out."
+        error["data"] = {"kind": "timeout"}
+        return error
+    # The remaining categories carry fixed messages and internal vocabularies
+    # only, so they are safe to report whatever wrapped them.
+    failure = _known_failure(exc)
+    if isinstance(failure, ToolResultSafetyInspectionFailed):
+        if failure.reason == "rejected":
+            error["message"] = "A tool result was rejected by safety inspection."
+            error["data"] = {"kind": "tool_result_rejected"}
+        else:
+            error["message"] = "Tool result safety inspection could not complete."
+            error["data"] = {
+                "kind": "inspection_failed",
+                "failureType": failure.failure_type,
+                "responseIssue": failure.response_issue,
+            }
+    elif isinstance(failure, ModelOutputLimitError):
+        error["message"] = "Model response reached its output token limit."
+        error["data"] = {"kind": "output_limit"}
+    elif isinstance(failure, ToolExecutionError):
+        error["message"] = "Tool execution failed."
+        error["data"] = {"kind": "tool_error", "errorType": failure.error_type}
     return error
 
 
