@@ -12,7 +12,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
@@ -454,6 +454,18 @@ def parse_model_max_output_tokens() -> int | None:
     if value <= 0:
         raise ValueError("LIGHTSPEED_MODEL_MAX_OUTPUT_TOKENS must be a positive integer")
     return value
+
+
+def parse_classifier_output_method() -> Literal["function_calling", "json_schema"] | None:
+    """Optional tool-output classifier output method; absent keeps the route default."""
+    raw = os.environ.get("LIGHTSPEED_CLASSIFIER_OUTPUT_METHOD", "").strip()
+    if not raw:
+        return None
+    if raw not in ("function_calling", "json_schema"):
+        raise ValueError(
+            "LIGHTSPEED_CLASSIFIER_OUTPUT_METHOD must be function_calling or json_schema"
+        )
+    return cast(Literal["function_calling", "json_schema"], raw)
 
 
 def parse_reasoning_config() -> dict[str, Any] | None:

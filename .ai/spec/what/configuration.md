@@ -110,6 +110,8 @@ Anthropic routes and the Vertex/Google Gemini route use the shared DeepAgents ha
 
 10b. **Main-model output budget.** Optional `LIGHTSPEED_MODEL_MAX_OUTPUT_TOKENS` must be a positive integer when nonempty; invalid values fail at startup. Absent or empty preserves the model integration's SDK default. Batch and ACP pass the value through `ProviderQueryOptions.max_output_tokens` to the main graph model constructor. It does not alter the independently constructed tool-output classifier or structured-output shaping model. It is an output-token allowance per model response, not a turn count or monetary budget. Reasoning tokens may consume that allowance, according to the provider. The model API remains responsible for supported limits.
 
+10c. **Classifier output method.** Optional `LIGHTSPEED_CLASSIFIER_OUTPUT_METHOD` selects how the tool-output classifier asks for its decision: `function_calling` (a forced tool call) or `json_schema`. Any other nonempty value fails at startup. Absent or empty keeps the route default, `json_schema` on Anthropic routes and `function_calling` elsewhere. It exists for OpenAI-compatible servers whose forced tool calls do not terminate on some models, where `json_schema` does. Routes with their own classifier client (Azure) ignore it.
+
  1. **OpenAI base URL.** `LIGHTSPEED_PROVIDER_URL` takes precedence over legacy `OPENAI_BASE_URL`. Native/custom OpenAI captures the effective URL in typed route parameters without mutating `OPENAI_BASE_URL`. See rule 3a.
 
 11a. **OpenAI-compatible endpoints (vLLM, local services, RHOAI, RHEL AI).** ([OLS-3053]) When `OPENAI_BASE_URL` is set to a non-api.openai.com URL (e.g. vLLM, local service, RHOAI/RHEL AI deployment), the OpenAI provider adapts endpoint selection and configuration:
@@ -206,6 +208,7 @@ OPENAI_API_KEY: <token-or-placeholder>
 | ------------------ | ------ |
 | `LIGHTSPEED_PROVIDER` | Hosting backend from operator (see rule 1). Replaces direct SDK selection. |
 | `LIGHTSPEED_MODEL` | Model identifier from operator (see rule 1). |
+| `LIGHTSPEED_CLASSIFIER_OUTPUT_METHOD` | Optional tool-output classifier method, `function_calling` or `json_schema`; absent keeps the route default (rule 10c). |
 | `LIGHTSPEED_MODEL_MAX_OUTPUT_TOKENS` | Optional positive per-response output allowance for the main graph model; absent keeps SDK defaults (rule 10b). |
 | `LIGHTSPEED_MODEL_PROVIDER` | Model family on Vertex from operator: `anthropic` or `google` (see rule 1). |
 | `LIGHTSPEED_PROVIDER_URL` | Optional API endpoint override from operator (see rule 1). |

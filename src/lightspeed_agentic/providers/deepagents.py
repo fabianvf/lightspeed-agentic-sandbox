@@ -1095,7 +1095,8 @@ class DeepAgentsProvider(AgentProvider):
                         else:
                             classifier_client = LangChainClassifierClient(
                                 classifier_model,
-                                method="json_schema" if anthropic_route else "function_calling",
+                                method=self._model_route.classifier_output_method
+                                or ("json_schema" if anthropic_route else "function_calling"),
                                 native_json_schema=self._model_route.route == "vertex/anthropic",
                             )
                         model_profile = getattr(classifier_model, "profile", None) or {}

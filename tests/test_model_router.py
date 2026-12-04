@@ -958,3 +958,23 @@ def test_router_does_not_import_optional_sdks_or_construct_models() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("method", [None, "function_calling", "json_schema"])
+def test_route_carries_classifier_output_method_override(method: str | None) -> None:
+    from lightspeed_agentic.providers.model_router import resolve_model_route
+
+    os.environ.update(
+        {
+            "LIGHTSPEED_PROVIDER": "openai",
+            "LIGHTSPEED_PROVIDER_URL": "http://llama.invalid/v1",
+            "LIGHTSPEED_MODEL": "gpt-oss-20b",
+        }
+    )
+    if method:
+        os.environ["LIGHTSPEED_CLASSIFIER_OUTPUT_METHOD"] = method
+
+    route = resolve_model_route()
+
+    assert route.route == "openai-compatible"
+    assert route.classifier_output_method == method

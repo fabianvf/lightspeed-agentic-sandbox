@@ -1067,3 +1067,25 @@ def test_main_model_output_budget_invalid_fails(monkeypatch, value) -> None:
     monkeypatch.setenv("LIGHTSPEED_MODEL_MAX_OUTPUT_TOKENS", value)
     with pytest.raises(ValueError, match="LIGHTSPEED_MODEL_MAX_OUTPUT_TOKENS"):
         config.parse_model_max_output_tokens()
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_classifier_output_method_absent_keeps_route_default(monkeypatch, value) -> None:
+    if value is None:
+        monkeypatch.delenv("LIGHTSPEED_CLASSIFIER_OUTPUT_METHOD", raising=False)
+    else:
+        monkeypatch.setenv("LIGHTSPEED_CLASSIFIER_OUTPUT_METHOD", value)
+    assert config.parse_classifier_output_method() is None
+
+
+@pytest.mark.parametrize("value", ["function_calling", " json_schema "])
+def test_classifier_output_method_is_explicit(monkeypatch, value) -> None:
+    monkeypatch.setenv("LIGHTSPEED_CLASSIFIER_OUTPUT_METHOD", value)
+    assert config.parse_classifier_output_method() == value.strip()
+
+
+@pytest.mark.parametrize("value", ["json_mode", "JSON_SCHEMA", "true"])
+def test_classifier_output_method_invalid_fails(monkeypatch, value) -> None:
+    monkeypatch.setenv("LIGHTSPEED_CLASSIFIER_OUTPUT_METHOD", value)
+    with pytest.raises(ValueError, match="LIGHTSPEED_CLASSIFIER_OUTPUT_METHOD"):
+        config.parse_classifier_output_method()

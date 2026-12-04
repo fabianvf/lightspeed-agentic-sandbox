@@ -6,7 +6,7 @@ Routing happens at startup, without importing provider SDKs or creating clients.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import urlparse
 
@@ -14,6 +14,7 @@ from lightspeed_agentic.config import (
     ModelParameters,
     ResolvedModelFamily,
     _is_native_openai_endpoint,
+    parse_classifier_output_method,
     resolve_model_family,
 )
 
@@ -50,9 +51,22 @@ class ResolvedModelRoute:
         | None
     ) = None
     create_classifier_client: Callable[[BaseChatModel], ClassifierClient] | None = None
+    # Operator override for the tool-output classifier; None keeps the route default.
+    classifier_output_method: Literal["function_calling", "json_schema"] | None = None
 
 
 def resolve_model_route(
+    model: str | None = None,
+    *,
+    model_family: ResolvedModelFamily | None = None,
+) -> ResolvedModelRoute:
+    """Return a typed route, with any operator classifier output method applied."""
+    route = _resolve_model_route(model, model_family=model_family)
+    method = parse_classifier_output_method()
+    return route if method is None else replace(route, classifier_output_method=method)
+
+
+def _resolve_model_route(
     model: str | None = None,
     *,
     model_family: ResolvedModelFamily | None = None,

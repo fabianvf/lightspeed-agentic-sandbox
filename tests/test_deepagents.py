@@ -983,6 +983,7 @@ async def test_close_model_clients_closes_only_initialized_clients() -> None:
     ],
 )
 @pytest.mark.parametrize("max_output_tokens", [None, 16384])
+@pytest.mark.parametrize("classifier_method", [None, "json_schema"])
 async def test_resolved_route_controls_all_model_roles(
     monkeypatch: pytest.MonkeyPatch,
     route_id: str,
@@ -990,6 +991,7 @@ async def test_resolved_route_controls_all_model_roles(
     method: Literal["function_calling", "json_schema", "sonnet-5-5", "opus-5-5", "fable-5-1"],
     reasoning: dict[str, Any] | None,
     max_output_tokens: int | None,
+    classifier_method: Literal["json_schema"] | None,
 ) -> None:
     from lightspeed_agentic.providers import deepagents as mod
     from lightspeed_agentic.providers.models.openai import (
@@ -1037,6 +1039,7 @@ async def test_resolved_route_controls_all_model_roles(
         route=route_id,
         telemetry_provider=telemetry_provider,
         structured_output_method="function_calling" if named_model else method,
+        classifier_output_method=classifier_method,
         structured_output_schema_mode=(
             "raw_json_schema"
             if route_id in {"vertex/google", "openai", "openai-compatible"}
@@ -1070,7 +1073,11 @@ async def test_resolved_route_controls_all_model_roles(
 
         monkeypatch.setenv("LIGHTSPEED_PROVIDER", "bedrock")
         monkeypatch.setenv("LIGHTSPEED_MODEL", "openai.gpt-6-luna")
-        route = replace(resolve_model_route(), create_model=create_model)
+        route = replace(
+            resolve_model_route(),
+            create_model=create_model,
+            classifier_output_method=classifier_method,
+        )
         schema["properties"]["nullable"] = {"type": ["string", "null"]}
 
     with _patch_sys_modules(_mock_deepagents_modules(create_agent, MagicMock())):
@@ -1098,7 +1105,8 @@ async def test_resolved_route_controls_all_model_roles(
         assert output_config["format"]["type"] == "json_schema"
     else:
         assert classifier_model.with_structured_output.call_args.kwargs == {
-            "method": "json_schema" if anthropic_route else "function_calling",
+            "method": classifier_method
+            or ("json_schema" if anthropic_route else "function_calling"),
             "include_raw": True,
         }
     assert "response_format" not in create_agent.call_args.kwargs
