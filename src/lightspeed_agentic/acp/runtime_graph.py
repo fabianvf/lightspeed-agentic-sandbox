@@ -123,6 +123,15 @@ class InspectedGraph:
                 and any(not source for source, *_rest in pending)
             ):
                 raise ToolResultSafetyInspectionFailed()
+            # Steering reaches the graph as a HumanMessage that the session
+            # middleware adds before the next model call. It is the user's own
+            # text, which they already see as theirs; streaming it here would
+            # publish it as agent output, run into the model's reply.
+            if kind == "messages" and getattr(data[0], "type", None) in (
+                "human",
+                "HumanMessageChunk",
+            ):
+                continue
             # Child graph messages remain internal, matching the existing runtime.
             if kind in stream_mode and not namespace:
                 if kind == "messages" and getattr(data[0], "type", None) in (
