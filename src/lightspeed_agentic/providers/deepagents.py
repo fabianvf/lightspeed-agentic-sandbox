@@ -947,7 +947,7 @@ class DeepAgentsProvider(AgentProvider):
     ) -> dict[str, Any]:
         """Prepare the native graph and owned clients, without invoking the model.
 
-        Shared by one-shot queries and reusable session streaming.
+        Shared by batch/session streaming and the optional official ACP adapter.
         The caller owns cleanup; failed construction closes clients here.
         """
         from deepagents import create_deep_agent

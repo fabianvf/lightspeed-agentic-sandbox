@@ -42,7 +42,9 @@ the graph executes any selected tool or starts another model call. It never prod
 a successful terminal result or runs structured-output shaping on truncated text.
 This differs from the caller's main-model-call budget. Observed usage is retained
 and an explicit later session prompt may continue from the retained checkpoint.
-Missing native finish metadata is not inferred from output length.
+ACP returns its existing generic runtime-operation error; it does not advertise
+normal `end_turn` completion. Missing native finish metadata is not inferred from
+output length.
 
 `cancel()` cancels and awaits the active graph/tool coroutine. Session shell execution uses
 an awaitable POSIX subprocess backend, killing and reaping the shell process group on
@@ -65,6 +67,24 @@ history, prompt serialization, steering, permission denial/grant, trusted user i
 inspection rejection before model/client release, cumulative usage, cleanup, actual model
 coroutine cancellation, and shell child-process cancellation without delayed file effects.
 Existing provider/inspection suites continue to exercise the one-shot lifecycle.
+
+The optional ACP entrypoint reuses the actual official `AgentServerACP` prompt
+loop and SDK method router over the harness's authenticated loopback WebSocket.
+`DeepAgentsProvider.prepare_graph()` is shared preparation, not a second graph
+implementation. `RuntimeSession.graph_execution()` exposes native execution
+ownership for this driver; the native graph/checkpointer and model/client
+lifetimes remain session-owned. A stream proxy releases only exact current
+result occurrences covered by a completed inspection boundary in the same
+namespace, keeps consuming while inspection runs, and keeps child frames
+internal. Viewer replay journals authorized publications plus incoming user
+prompts rather than unioning checkpoint history. Replay keeps owner permissions
+and pending human requests intact. It is process-local and bounded, with no
+restart durability. Private upstream seams, immutable dependency pin, retention
+limits and supported protocol scope are documented in
+[`acp/README.md`](../../../src/lightspeed_agentic/acp/README.md).
+Native execution and official-server compatibility regressions are in
+`tests/test_acp_native.py`; transport/UI contracts are in `tests/test_acp.py`
+and `tests/test_acp_ui.py`.
 
 ## Behavioral Rules
 
