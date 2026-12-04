@@ -97,6 +97,13 @@ class ProviderQueryOptions:
     usage: InvocationUsage | None = None
 
 
+class ModelOutputLimitError(RuntimeError):
+    """A provider explicitly reported an incomplete model generation."""
+
+    def __init__(self) -> None:
+        super().__init__("Model response reached its output token limit.")
+
+
 class MCPInitializationError(RuntimeError):
     """Payload-free operational failure while materializing admitted MCP tools."""
 

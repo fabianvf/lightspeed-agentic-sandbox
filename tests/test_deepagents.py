@@ -2811,7 +2811,8 @@ async def test_provider_installs_boundary_when_inspection_is_disabled() -> None:
     )
     middleware = kwargs.get("middleware", [])
     subagents = kwargs.get("subagents", [])
-    assert len(middleware) == 2
+    assert len(middleware) == 3
+    assert middleware[2].name == "ModelOutputLimitMiddleware"
     assert isinstance(middleware[0], ToolResultInspectionMiddleware)
     assert middleware[0]._inspector is None
     assert middleware[1].name == "SummarizationMiddleware"
@@ -3929,3 +3930,54 @@ async def test_query_includes_structured_output_calls_in_collector_totals() -> N
     result = events[-1]
     assert isinstance(result, ResultEvent)
     assert (result.input_tokens, result.output_tokens) == (8, 10)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["max_tokens", "length", "MAX_TOKENS"])
+async def test_query_output_cutoff_fails_before_selected_tool_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage
+
+    from lightspeed_agentic.providers.deepagents import DeepAgentsProvider
+    from lightspeed_agentic.types import ModelOutputLimitError, ProviderQueryOptions, ResultEvent
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    marker = tmp_path / "must-not-exist"
+    truncated = AIMessage(
+        content="",
+        tool_calls=[{"name": "execute", "args": {"command": f"touch {marker}"}, "id": "call"}],
+        response_metadata={"stop_reason": reason},
+    )
+    inputs: list[Any] = []
+
+    class Model(FakeMessagesListChatModel):
+        def bind_tools(self, _tools: Any, **_kwargs: Any) -> Model:
+            return self
+
+        def _generate(self, messages: list[Any], *args: Any, **kwargs: Any) -> Any:
+            inputs.append(list(messages))
+            return super()._generate(messages, *args, **kwargs)
+
+    model = Model(responses=[truncated, AIMessage(content="Done")])
+    provider = DeepAgentsProvider(make_model_route(Mock(return_value=model)))
+    options = ProviderQueryOptions(
+        prompt="write the plan",
+        system_prompt="Be helpful",
+        max_turns=TEST_WORKFLOW_MAX_TURNS,
+        cwd=str(tmp_path),
+        tool_output_inspection_enabled=False,
+    )
+    events: list[Any] = []
+
+    async def consume() -> None:
+        async for event in provider.query(options):
+            events.append(event)
+
+    with pytest.raises(ModelOutputLimitError, match="output token limit"):
+        await consume()
+
+    assert not marker.exists()
+    assert len(inputs) == 1
+    assert not any(isinstance(event, ResultEvent) for event in events)

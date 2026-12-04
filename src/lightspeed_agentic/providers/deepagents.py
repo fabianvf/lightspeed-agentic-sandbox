@@ -35,6 +35,7 @@ from lightspeed_agentic.types import (
     ContentBlockStopEvent,
     MCPInitializationError,
     MCPToolNameCollisionError,
+    ModelOutputLimitError,
     ProviderEvent,
     ProviderQueryOptions,
     ResultEvent,
@@ -98,6 +99,25 @@ _JSON_SCHEMA_TYPE_MAP: dict[str, type[Any]] = {
     "number": float,
     "boolean": bool,
 }
+
+
+def _create_output_limit_middleware() -> Any:
+    """Reject provider-reported cutoff before the graph can execute selected tools."""
+    from langchain.agents.middleware import AgentMiddleware
+
+    class ModelOutputLimitMiddleware(AgentMiddleware[Any, Any, Any]):
+        async def awrap_model_call(self, request: Any, handler: Any) -> Any:
+            response = await handler(request)
+            # SDK completion callbacks have already captured observed usage here.
+            for message in response.result:
+                metadata = getattr(message, "response_metadata", {})
+                if isinstance(metadata, Mapping):
+                    reason = metadata.get("stop_reason") or metadata.get("finish_reason")
+                    if isinstance(reason, str) and reason in {"max_tokens", "length", "MAX_TOKENS"}:
+                        raise ModelOutputLimitError()
+            return response
+
+    return ModelOutputLimitMiddleware()
 
 
 async def _close_model_clients(model: Any) -> None:
@@ -1130,8 +1150,10 @@ class DeepAgentsProvider(AgentProvider):
             summarization_middleware = create_tool_data_summarization_middleware(
                 chat_model, backend
             )
-            agent_kwargs["middleware"] = [inspection_middleware, summarization_middleware]
-            subagent_spec["middleware"] = [inspection_middleware, summarization_middleware]
+            output_limit_middleware = _create_output_limit_middleware()
+            middleware = [inspection_middleware, summarization_middleware, output_limit_middleware]
+            agent_kwargs["middleware"] = middleware
+            subagent_spec["middleware"] = middleware
             agent_kwargs["subagents"] = [subagent_spec]
             if has_skills(skills_root):
                 agent_kwargs["skills"] = ["/skills/"]
