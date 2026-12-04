@@ -707,3 +707,36 @@ async def test_native_subagent_inspection_stays_internal_and_parent_is_independe
     assert {update["toolCallId"] for update in results(connection)} == {"delegate"}
     assert inspection.await_count == 2
     await connection.sessions[sid].runtime.aclose()
+
+
+async def test_consumed_steering_is_not_streamed_as_agent_output(tmp_path, monkeypatch):
+    source = tmp_path / "fixture"
+    source.write_text("plain fixture")
+    started, release = asyncio.Event(), asyncio.Event()
+    connection, sid, inputs = await native_connection(
+        tmp_path,
+        monkeypatch,
+        [AIMessage(content="", tool_calls=[tool_call(source)]), AIMessage(content="guided")],
+        pause_first=(started, release),
+    )
+    task = asyncio.create_task(connection.handle("session/prompt", prompt(sid)))
+    await asyncio.wait_for(started.wait(), 5)
+    state = connection.sessions[sid]
+    await connection.handle(
+        "_goose/unstable/session/steer",
+        {**prompt(sid, "use postgres"), "expectedRunId": state.run_id},
+    )
+    release.set()
+    assert (await task)["stopReason"] == "end_turn"
+    # The middleware hands the guidance to the next model call...
+    assert any("use postgres" in str(m.content) for m in inputs[-1])
+    # ...but it is the user's text, and must not come back as the agent's.
+    agent_text = "".join(
+        str(update.get("content", {}).get("text", ""))
+        for frame in connection.websocket.frames
+        if (update := frame.get("params", {}).get("update", {})).get("sessionUpdate")
+        == "agent_message_chunk"
+    )
+    assert "use postgres" not in agent_text
+    assert "guided" in agent_text
+    await state.runtime.aclose()
