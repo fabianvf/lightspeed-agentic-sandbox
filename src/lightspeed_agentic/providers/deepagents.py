@@ -15,6 +15,7 @@ import time
 import uuid
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Mapping, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 from uuid import UUID
 
@@ -974,7 +975,15 @@ class DeepAgentsProvider(AgentProvider):
                 prepared_schema = self._model_route.translate_output_schema(schema_model)
 
         chat_model = self._model_route.create_model(
-            self._model_route.model_parameters, options.reasoning_config
+            replace(
+                self._model_route.model_parameters,
+                max_output_tokens=(
+                    options.max_output_tokens
+                    if options.max_output_tokens is not None
+                    else self._model_route.model_parameters.max_output_tokens
+                ),
+            ),
+            options.reasoning_config,
         )
         try:
             local_backend = LocalShellBackend(
